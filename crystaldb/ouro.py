@@ -69,8 +69,10 @@ MAX_REQUESTS = 12
 UPSERT_ROWS = 2000
 UPSERT_BYTES = 5_000_000
 UPSERT_REQUESTS = 4
-# Transient failures retried, and the waits between tries (s).
-RETRY_STATUSES = {429, 500, 502, 503, 504}
+# Transient failures retried, and the waits between tries (s). 520-524 are
+# Cloudflare's own errors for an origin that failed, timed out or was
+# unreachable; the API sits behind it, so they are as transient as a 502.
+RETRY_STATUSES = {429, 500, 502, 503, 504, 520, 521, 522, 523, 524}
 RETRY_SECONDS = (1.0, 3.0, 8.0)
 # Keys per delete request. The API takes at most 1,000 and a JSON body of
 # at most 100 kB (a two-uuid key is ~100 bytes), and filters a single-column

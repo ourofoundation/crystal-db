@@ -339,6 +339,39 @@ def test_gateway_errors_are_retried(fake, monkeypatch):
         store.query(f"SELECT count(*) AS n FROM {store.table('structures')}")
 
 
+def test_cloudflare_origin_errors_are_retried(fake, monkeypatch):
+    # Cloudflare answers 520 (origin error) or 524 (origin timeout) itself, as
+    # an HTML page, when the API behind it fails a request. 2026-11-03: a
+    # novelty run died on one 520 on each of its two first requests.
+    import crystaldb.ouro as module
+    from crystaldb.testing import Response
+
+    monkeypatch.setattr(module, "RETRY_SECONDS", (0, 0))
+    store = OuroSharedDatabase(fake, fake.ids)
+    failures = [520, 524]
+    post, get = fake.post, fake.get
+
+    def flaky_post(path, json=None, **kwargs):
+        if failures:
+            return Response("<html><title>520: Web server is returning an unknown error</title></html>", failures.pop(0))
+        return post(path, json=json, **kwargs)
+
+    def flaky_get(path, **kwargs):
+        if failures:
+            return Response("<html>524: A timeout occurred</html>", failures.pop(0))
+        return get(path, **kwargs)
+
+    monkeypatch.setattr(fake, "post", flaky_post)
+    monkeypatch.setattr(fake, "get", flaky_get)
+    # The dataset lookups (GET) and the query (POST) each survive one.
+    assert store.query(f"SELECT count(*) AS n FROM {store.table('structures')}") == [{"n": 5}]
+    assert not failures
+
+    failures[:] = [520, 520, 520]
+    with pytest.raises(module.OuroError, match="520"):
+        store.query(f"SELECT count(*) AS n FROM {store.table('structures')}")
+
+
 def test_a_copy_of_many_ids_reads_them_in_requests_the_api_takes(fake):
     import uuid
 
