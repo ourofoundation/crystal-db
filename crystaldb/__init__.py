@@ -9,7 +9,7 @@ datasets that many apps read and write at once (``crystaldb.ouro``).
 
 from .database import ExplorationRun, StoredStructure, StructureDatabase
 from .sources import SOURCES, Source, get_source, is_generated, is_published
-from .surfaces import DEFAULT_SURFACE, ORB_V3, PBE, SOURCE_GEOMETRY, SURFACES, Surface
+from .surfaces import DEFAULT_SURFACE, ORB_V3, PBE, PROPHET, SOURCE_GEOMETRY, SURFACES, Surface
 
 __version__ = "0.1.0"
 
@@ -18,6 +18,7 @@ __all__ = [
     "ExplorationRun",
     "ORB_V3",
     "PBE",
+    "PROPHET",
     "SOURCES",
     "SOURCE_GEOMETRY",
     "SURFACES",

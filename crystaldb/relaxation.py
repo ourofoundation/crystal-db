@@ -5,6 +5,10 @@ at most 400 steps per structure. Structures of any composition and size share
 one GPU run; when the pool holds more atoms than ``BATCH_ATOMS`` they stream
 through an in-flight batch, each converged one swapped for a waiting one.
 
+``load_relaxer(model=PROPHET_MODEL)`` gives Prophet-OAME-MBD instead
+(``crystaldb.prophet``), relaxed and scored by the same functions; it sets
+its own, smaller batch sizes.
+
 ``evaluate`` and ``singlepoint`` score structures as they are, in the same
 batched way:
 how the shared database fills reference energies (``crystaldb.references``).
@@ -32,6 +36,7 @@ logger = logging.getLogger(__name__)
 RECIPE = "orb-v3-conservative-inf-mpa/fire-frechet/fmax0.02/steps400"
 
 ORB_MODEL = "orb_v3_conservative_inf_mpa"
+PROPHET_MODEL = "prophet-oame-mbd"
 ORB_PRECISION = "float32-high"
 ORB_EDGE_METHOD = "knn_alchemi"
 # Eager: with torch.compile, 256 LiFePO4 candidates relaxed in 173 s instead
@@ -51,8 +56,15 @@ MIN_DISTANCE = 0.5
 SINGLEPOINT_BATCH_ATOMS = 6000
 
 
-def load_relaxer(device: str = "cuda"):
-    """ORB v3 conservative wrapped for torch-sim."""
+def load_relaxer(device: str = "cuda", model: str = ORB_MODEL):
+    """``model`` (ORB v3 conservative by default, or ``PROPHET_MODEL``)
+    wrapped for torch-sim."""
+    if model == PROPHET_MODEL:
+        from .prophet import load_model
+
+        return load_model(device)
+    if model != ORB_MODEL:
+        raise ValueError(f"Unknown model {model!r}; known: {ORB_MODEL}, {PROPHET_MODEL}")
     from orb_models.forcefield import pretrained
     from orb_models.forcefield.inference.orb_torchsim import OrbTorchSimModel
 
@@ -139,11 +151,12 @@ def _free_gpu_memory() -> None:
 
 
 def evaluate(
-    ts_model, structures: Sequence[Structure], batch_atoms: int = SINGLEPOINT_BATCH_ATOMS
+    ts_model, structures: Sequence[Structure], batch_atoms: Optional[int] = None
 ) -> List[Optional[Scored]]:
     """Energy and max force of each structure as given, in input order.
 
-    Structures go through in batches of up to ``batch_atoms`` atoms; a batch
+    Structures go through in batches of up to ``batch_atoms`` atoms (the
+    model's ``singlepoint_batch_atoms``, else ``SINGLEPOINT_BATCH_ATOMS``); a batch
     that fails is retried one structure at a time, and a structure that
     still fails (or gives a non-finite energy) gets None.
     """
@@ -180,6 +193,7 @@ def evaluate(
             return [None]
         return [r for s in batch for r in score([s])]
 
+    batch_atoms = batch_atoms or getattr(ts_model, "singlepoint_batch_atoms", SINGLEPOINT_BATCH_ATOMS)
     order = sorted(range(len(structures)), key=lambda i: len(structures[i]))
     out: List[Optional[Scored]] = [None] * len(structures)
     batch: List[int] = []
@@ -196,7 +210,7 @@ def evaluate(
 
 
 def singlepoint(
-    ts_model, structures: Sequence[Structure], batch_atoms: int = SINGLEPOINT_BATCH_ATOMS
+    ts_model, structures: Sequence[Structure], batch_atoms: Optional[int] = None
 ) -> List[Optional[float]]:
     """Total energy (eV) of each structure as given, in input order; None on failure."""
     return [r.energy if r else None for r in evaluate(ts_model, structures, batch_atoms)]
@@ -211,14 +225,15 @@ def relax(ts_model, structures: Sequence[Structure]) -> List[Relaxed]:
         return []
     atoms_list, state = _state(ts_model, structures)
 
+    batch_atoms = getattr(ts_model, "relax_batch_atoms", BATCH_ATOMS)
     total_atoms = sum(len(a) for a in atoms_list)
     autobatcher = False
     max_steps = MAX_STEPS
-    if total_atoms > BATCH_ATOMS:
+    if total_atoms > batch_atoms:
         largest = max(len(a) for a in atoms_list)
         autobatcher = _in_flight_batcher(
             ts_model,
-            float(max(BATCH_ATOMS, largest)),
+            float(max(batch_atoms, largest)),
             max(1, MAX_STEPS // STEPS_BETWEEN_SWAPS),
         )
         # The per-structure cap lives on the autobatcher.

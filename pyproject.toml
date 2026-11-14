@@ -17,6 +17,14 @@ dependencies = ["numpy>=1.20.0", "pymatgen>=2024.0.0"]
 mp = ["mp-api>=0.45.8"]
 # Batched ORB v3 relaxations and single-points (crystaldb.relaxation)
 relax = ["torch-sim-atomistic>=0.6.0", "orb-models>=0.6.0", "ase>=3.22.0"]
+# Prophet-OAME-MBD through the same recipe (crystaldb.prophet), on top of [relax]
+prophet = [
+    "prophet-mlip @ git+https://github.com/kairosmaterial/prophet.git",
+    "e3nn>=0.6",
+    "torch_geometric>=2.7",
+    "matscipy>=1.1",
+    "huggingface_hub>=0.20",
+]
 # Sharing the database as Ouro datasets (crystaldb.ouro)
 ouro = ["ouro-py>=2.9.0"]
 # Building the COD dataset (scripts/cod.py; rsync on the PATH too)

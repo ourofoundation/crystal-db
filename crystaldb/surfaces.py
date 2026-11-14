@@ -42,7 +42,17 @@ ORB_V3 = Surface(
     model="orb_v3_conservative_inf_mpa",
 )
 
-SURFACES: Dict[str, Surface] = {s.id: s for s in (PBE, ORB_V3)}
+# Prophet-OAME-MBD, Kairos Materials' Matbench Discovery checkpoint (aligned
+# to the Materials Project energy reference). Opt-in: nothing fills it in
+# bulk, so its references are scored inline as hulls need them.
+PROPHET = Surface(
+    id="prophet-oame-mbd",
+    kind="mlip",
+    label="Prophet OAME-MBD",
+    model="prophet-oame-mbd",
+)
+
+SURFACES: Dict[str, Surface] = {s.id: s for s in (PBE, ORB_V3, PROPHET)}
 
 # The surface GGen generates and relaxes on.
 DEFAULT_SURFACE = ORB_V3.id

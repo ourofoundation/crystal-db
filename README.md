@@ -12,7 +12,8 @@ It's the shared structure database behind [Ouro](https://ouro.foundation)'s mate
 
 ```bash
 pip install "crystaldb @ git+https://github.com/ourofoundation/crystal-db.git"
-# extras: [mp] Materials Project import, [relax] ORB v3 via torch-sim, [ouro] sharing as Ouro datasets
+# extras: [mp] Materials Project import, [relax] ORB v3 via torch-sim, [prophet] Prophet via torch-sim,
+#         [ouro] sharing as Ouro datasets
 ```
 
 ```python
@@ -27,7 +28,7 @@ index.check(structure).status  # "known", "new polymorph" or "new composition"
 | Module | Holds |
 |---|---|
 | `crystaldb.database` | Schema, structures, geometries per slot, calculations per surface, hulls, shards (extract / export / merge) |
-| `crystaldb.surfaces` | Energy surfaces (PBE, Orb v3) |
+| `crystaldb.surfaces` | Energy surfaces (PBE, Orb v3, Prophet) |
 | `crystaldb.corrections` | MP2020, applied the same way on every surface |
 | `crystaldb.sources` | Source registry (published / generated / user) and readers for Materials Project, Alexandria and GNoME |
 | `crystaldb.matching` | Novelty: is a structure already published? |
@@ -35,7 +36,8 @@ index.check(structure).status  # "known", "new polymorph" or "new composition"
 | `crystaldb.intake` | Adds a structure only if no stored structure matches it |
 | `crystaldb.stability` | Places a submitted structure on its system's hull: stores it if new, fills references, builds the hull |
 | `crystaldb.validation` | Reads submitted CIFs and refuses ones that can't be crystals |
-| `crystaldb.relaxation` | One batched ORB v3 relax recipe, plus single-points (torch-sim) |
+| `crystaldb.relaxation` | One batched relax recipe, plus single-points (torch-sim), for ORB v3 or Prophet |
+| `crystaldb.prophet` | Prophet-OAME-MBD as a torch-sim model |
 | `crystaldb.ouro` | The tables as Ouro datasets: working and bulk copies filled from them, changes sent back |
 | `crystaldb.testing` | A fake of Ouro's dataset endpoints on SQLite, for tests |
 
@@ -119,6 +121,18 @@ Nothing needs registering. In a `working_copy([chemsys])`:
 ## Adding an energy surface
 
 Add a `Surface` to `SURFACES` and fill its energies near the PBE hull. Callers fill whatever else they need inline with `references.fill_near_hull`.
+
+The model needs to be a torch-sim model so it relaxes and scores through `crystaldb.relaxation`. Use the model's own torch-sim wrapper when it has one; otherwise write one, as `crystaldb.prophet` does for Prophet. Pick a checkpoint whose energies sit on the Materials Project reference (MPtrj-compatible), because MP2020 corrections assume that.
+
+### Prophet
+
+`PROPHET` (`prophet-oame-mbd`) is [Prophet-OAME-MBD](https://github.com/kairosmaterial/prophet) from Kairos Materials, the checkpoint they submitted to Matbench Discovery. It was fine-tuned on MPtrj and sAlex, so its energies are on the MP reference. Code is MIT and the weights are CC BY 4.0.
+
+- Prophet ships no torch-sim model. `crystaldb.prophet` wraps the network: torch-sim's neighbor list feeds Prophet's own batched forward pass. It matches `prophet.KairosCalculator` to float32 precision.
+- `load_relaxer(device, model=PROPHET_MODEL)` loads it, and `relax`, `evaluate` and `singlepoint` work unchanged. The model sets its own, smaller batch sizes.
+- Weights come from Hugging Face, or from the file at `PROPHET_CHECKPOINT`.
+- It is opt-in: nothing fills Prophet energies in bulk, so hulls score their references as they need them.
+- Prophet-V1-Mag, the spin model, is a different network on a different energy reference. It is not a surface here.
 
 ## License
 
