@@ -138,10 +138,19 @@ def _state(ts_model, structures: Sequence[Structure]):
 
 @dataclass
 class Scored:
-    """A structure scored as given: total energy (eV) and max force (eV/Å)."""
+    """A structure scored as given: total energy (eV) and the largest force
+    (eV/Å) on an atom or on the cell (``cell_force``)."""
 
     energy: float
     fmax: float
+
+
+def cell_force(stress: np.ndarray, volume: float, n_atoms: int) -> float:
+    """The largest force on the cell, as the relax recipe and ASE's
+    FrechetCellFilter count it: the virial (stress × volume) per atom, the
+    largest row norm. A strained cell can have no force on any atom (by
+    symmetry) and still be far from relaxed."""
+    return float(np.linalg.norm(np.asarray(stress) * volume / n_atoms, axis=1).max())
 
 
 def _free_gpu_memory() -> None:
@@ -157,7 +166,8 @@ def _free_gpu_memory() -> None:
 def evaluate(
     ts_model, structures: Sequence[Structure], batch_atoms: Optional[int] = None
 ) -> List[Optional[Scored]]:
-    """Energy and max force of each structure as given, in input order.
+    """Energy and max force (atoms and cell) of each structure as given, in
+    input order.
 
     Structures go through in batches of up to ``batch_atoms`` atoms (the
     model's ``singlepoint_batch_atoms``, else ``SINGLEPOINT_BATCH_ATOMS``); a batch
@@ -174,12 +184,16 @@ def evaluate(
             energy = output["free_energy"]
         energies = energy.detach().cpu().numpy()
         forces = output["forces"].detach().cpu().numpy()
+        stress = output.get("stress")
+        stresses = None if stress is None else stress.detach().cpu().numpy()
         out: List[Optional[Scored]] = []
         start = 0
-        for structure, e in zip(batch, energies):
+        for i, (structure, e) in enumerate(zip(batch, energies)):
             f = forces[start : start + len(structure)]
             start += len(structure)
             fmax = float(np.linalg.norm(f, axis=1).max()) if len(f) else 0.0
+            if stresses is not None:
+                fmax = max(fmax, cell_force(stresses[i], structure.volume, len(structure)))
             ok = np.isfinite(e) and np.isfinite(fmax)
             out.append(Scored(float(e), fmax) if ok else None)
         return out
