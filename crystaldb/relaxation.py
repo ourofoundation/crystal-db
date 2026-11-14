@@ -1,7 +1,8 @@
 """Batched ORB v3 relaxation with torch-sim, one fixed recipe.
 
-ORB v3 conservative, FIRE with a Frechet cell filter, forces to 0.02 eV/Å,
-at most 400 steps per structure. Structures of any composition and size share
+ORB v3 conservative, FIRE with a Frechet cell filter, forces to 0.02 eV/Å on
+the atoms and on the cell (virial / atoms, as ASE's FrechetCellFilter counts
+it), at most 400 steps per structure. Structures of any composition and size share
 one GPU run; when the pool holds more atoms than ``BATCH_ATOMS`` they stream
 through an in-flight batch, each converged one swapped for a waiting one.
 
@@ -33,7 +34,9 @@ from pymatgen.core import Structure
 
 logger = logging.getLogger(__name__)
 
-RECIPE = "orb-v3-conservative-inf-mpa/fire-frechet/fmax0.02/steps400"
+# "+cell": converged only once the cell is too. Before 2026-11-13 the recipe
+# stopped on atomic forces alone, leaving cells strained (NaCl with 1.7 GPa).
+RECIPE = "orb-v3-conservative-inf-mpa/fire-frechet/fmax0.02+cell/steps400"
 
 ORB_MODEL = "orb_v3_conservative_inf_mpa"
 PROPHET_MODEL = "prophet-oame-mbd"
@@ -107,6 +110,7 @@ def _in_flight_batcher(model, max_atoms: float, max_iterations: int):
 class Relaxed:
     structure: Structure
     energy_per_atom: float
+    # The largest force on an atom or on the cell (eV/Å).
     fmax: float
 
     @property
@@ -247,10 +251,14 @@ def relax(ts_model, structures: Sequence[Structure]) -> List[Relaxed]:
         steps_between_swaps=STEPS_BETWEEN_SWAPS,
         autobatcher=autobatcher,
         init_kwargs={"cell_filter": ts.CellFilter.frechet},
-        convergence_fn=ts.generate_force_convergence_fn(force_tol=FMAX),
+        convergence_fn=ts.generate_force_convergence_fn(force_tol=FMAX, include_cell_forces=True),
     )
     energies = final.energy.detach().cpu().numpy()
     fmaxes = ts.system_wise_max_force(final).detach().cpu().numpy()
+    cell_forces = getattr(final, "cell_forces", None)
+    if cell_forces is not None:
+        cell_fmax = cell_forces.norm(dim=2).max(dim=1).values.detach().cpu().numpy()
+        fmaxes = np.maximum(fmaxes, cell_fmax)
     out = []
     for i, atoms in enumerate(final.to_atoms()):
         s = AseAtomsAdaptor.get_structure(atoms)
