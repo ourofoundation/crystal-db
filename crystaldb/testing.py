@@ -7,7 +7,8 @@ with JSON columns parsed and flags as booleans, upserts replace rows by
 primary key, updates set the given columns of rows matched by key, and
 deletes remove rows by key. ``fake.db`` is a ``StructureDatabase`` on that file, for
 setting up and inspecting what the server holds; ``add_dataset`` adds
-another table (the COD dataset, say).
+another table (the COD dataset, say), ``add_prototypes`` the prototype
+datasets.
 
     fake = FakeOuro(tmp_path / "server.db")
     store = fake.store()
@@ -66,6 +67,15 @@ class FakeOuro:
         self.names[dataset_id] = name
         return dataset_id
 
+    def add_prototypes(self) -> None:
+        """The two prototype datasets (crystaldb.prototypes), empty; stores
+        opened afterwards have them."""
+        from .prototypes import MEMBER_COLUMNS, MEMBERS, PROTOTYPE_COLUMNS, PROTOTYPES
+
+        for name, columns in ((PROTOTYPES, PROTOTYPE_COLUMNS), (MEMBERS, MEMBER_COLUMNS)):
+            others = ", ".join(column for column in columns if column != "id")
+            self.ids[name] = self.add_dataset(name, f"CREATE TABLE {name} (id TEXT PRIMARY KEY, {others});")
+
     def get(self, path, **_):
         dataset_id = path.rsplit("/", 1)[-1]
         return Response({"data": {"metadata": {"table_name": f"dataset_{self.names[dataset_id]}"}}})
@@ -76,7 +86,7 @@ class FakeOuro:
         assert method == "DELETE" and path.endswith("/rows"), (method, path)
         with self.lock:
             table = self.names[path.split("/")[2]]
-            key = PRIMARY_KEYS[table]
+            key = PRIMARY_KEYS.get(table, ("id",))
             deleted = 0
             for item in json["ids"]:
                 values = [item] if len(key) == 1 and not isinstance(item, dict) else [item[c] for c in key]
@@ -112,7 +122,7 @@ class FakeOuro:
             return Response({"error": {"message": f"duplicate key value violates unique constraint: {exc}"}}, 409)
 
     def _write(self, table, json):
-        key = PRIMARY_KEYS[table]
+        key = PRIMARY_KEYS.get(table, ("id",))
         updated = 0
         for row in json["rows"]:
             columns = list(row)

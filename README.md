@@ -32,6 +32,7 @@ index.check(structure).status  # "known", "new polymorph" or "new composition"
 | `crystaldb.corrections` | MP2020, applied the same way on every surface |
 | `crystaldb.sources` | Source registry (published / generated / user) and readers for Materials Project, Alexandria and GNoME |
 | `crystaldb.matching` | Novelty: is a structure already published? |
+| `crystaldb.prototypes` | Structural prototypes (structures with the element names removed): which one a structure has, whether it is known, and the two datasets that hold them |
 | `crystaldb.references` | Fills near-hull reference energies on an MLIP surface |
 | `crystaldb.intake` | Adds a structure only if no stored structure matches it |
 | `crystaldb.stability` | Places a submitted structure on its system's hull: stores it if new, fills references, builds the hull |
@@ -48,6 +49,7 @@ Scripts in `scripts/` maintain a database:
 | `import.py` | Import reference data |
 | `published_hulls.py` | Store the sources' own hull distances |
 | `hulls.py` | Compute hull distances on a surface |
+| `prototypes.py` | Give every structure (and COD entry) its prototype, and publish the prototype datasets |
 | `migrate_v2.py` | Convert a version 1 GGen database |
 
 ## Sources
@@ -87,6 +89,41 @@ store = OuroSharedDatabase(Ouro(api_key=...), {"structures": "<dataset id>", "ge
 with store.working_copy(["Fe-Co"]) as db:
     ...
 ```
+
+## Prototypes
+
+A prototype is a structure with the element names removed: rock salt, rutile,
+perovskite. `crystaldb.prototypes` reduces a structure to its anonymous cell
+(primitive, Niggli-reduced, one unit of volume per atom, species relabeled by
+how many sites they fill) and matches cells with pymatgen's StructureMatcher,
+so NaCl and MgO share one prototype whatever their cell size.
+
+Prototypes live in two more Ouro datasets, read and written with SQL and
+upserts (never through a working copy, which is filled by chemical system):
+
+- `prototypes`: one row per prototype, with its anonymous cell, its matching
+  key (reduced site counts and primitive cell size), an exemplar structure,
+  and whether any member is published or was observed experimentally;
+- `prototype_members`: one row per stored structure and per COD entry, naming
+  its prototype, or why it has none (over 36 atoms in the primitive cell,
+  disordered, unreadable).
+
+```python
+from crystaldb.prototypes import Prototypes
+
+prototypes = Prototypes(store)  # an OuroSharedDatabase opened with the two dataset ids
+prototypes.check(structure).status  # "known", "distorted", "ordering" or "new"
+prototypes.assign(structure, structure_id=sid, source="ggen")  # creates the prototype if it is new
+```
+
+`check` compares with published prototypes only: one that only generators on
+Ouro have made comes back as `ouro_match`, not as prior art. Matching is not
+transitive, so a prototype is "whatever matches its exemplar": a structure
+joins the first prototype it matches.
+
+`scripts/prototypes.py build` assigns every structure of a local copy at once
+(resumable; most of the time goes to two symmetry analyses per structure),
+and `publish` creates or refreshes the datasets from what it wrote.
 
 ## Hulls and adding structures
 

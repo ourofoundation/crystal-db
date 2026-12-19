@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "crystaldb"
-version = "0.1.0"
+version = "0.2.0"
 description = "Crystal structure database with energies on several surfaces, MP2020-corrected hulls and novelty matching"
 readme = "README.md"
 license = "MIT"
